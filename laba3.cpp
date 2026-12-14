@@ -6,6 +6,7 @@
 #include <fstream>
 #include <string>
 #include <vector>
+#include <limits>
 
 using namespace std;
 using namespace chrono;
@@ -70,41 +71,56 @@ string fixCase(const string& w) {
 }
 
 // Задание 2
+// Правила очистки текста:
+// 1. Убираем пробелы в начале и конце и повторные пробелы между словами.
+// 2. Не ставим пробел перед знаком препинания.
+// 3. После знака препинания оставляем один пробел, если дальше есть текст.
+// 4. Подряд идущие одинаковые знаки схлопываем до одного.
+// 5. Многоточие из трёх точек сохраняем как "...".
+// Разные знаки подряд (например, "?!") не заменяем друг другом.
+// Примеры: "hello   world." -> "hello world.";
+//          "hello , world." -> "hello, world.";
+//          "hello!!! world." -> "hello! world.";
+//          "hello... world." -> "hello... world.".
 string cleanText(const string& s) {
-    string res = "";
-    int n = s.length();
-    int needSpace = 0;  
+    string res;
     int i = 0;
-    while (i < n) {
-        char c = s[i];
-        if (c == ' ') {
-            if (res.length() > 0) needSpace = 1;
-            ++i;
-        } else if (isPunct(c)) {
-            int j = i, cnt = 0;
-            int allDots = 1;
-            while (j < n && (isPunct(s[j]) || s[j] == ' ')) {
-                if (isPunct(s[j])) {
-                    ++cnt;
-                    if (s[j] != '.') allDots = 0;
-                }
-                ++j;
-            }
+    bool needSpace = false;
 
-            if (cnt == 3 && allDots) res += "...";   
-            else if (j >= n) res += '.';            
-            else res += c;                           
-            needSpace = 1;                          
-            i = j;
-        } else {
-            if (needSpace) {
-                res += ' ';
-                needSpace = 0;
-            }
-            res += c;
+    while (i < (int)s.length()) {
+        char c = s[i];
+
+        if (c == ' ') {
+            if (!res.empty()) needSpace = true;
             ++i;
+            continue;
+       }
+
+        if (isPunct(c)) {
+            // Пробел перед пунктуацией не добавляем.
+            needSpace = false;
+
+            if (c == '.' && i + 2 < (int)s.length() &&
+                s[i + 1] == '.' && s[i + 2] == '.') {
+                res += "...";
+                i += 3;
+                while (i < (int)s.length() && s[i] == '.') ++i;
+            } else {
+                res += c;
+                ++i;
+                // Удаляем только повторы того же самого знака.
+                while (i < (int)s.length() && s[i] == c) ++i;
+            }
+            needSpace = true;
+            continue;
         }
+
+        if (needSpace && !res.empty()) res += ' ';
+        needSpace = false;
+        res += c;
+        ++i;
     }
+
     return res;
 }
 
@@ -146,7 +162,7 @@ vector<string> splitWords(const string& s) {
 }
 
 int prepare(const string& input, string& text, vector<string>& words, string& err) {
-    err = checkRawInput(input);
+        err = checkRawInput(input);
     if (err.length() > 0) return 0;
 
     string cleaned = cleanText(input);   
@@ -169,7 +185,9 @@ int prepare(const string& input, string& text, vector<string>& words, string& er
 //Задание 5 
 vector<int> naiveSearch(const string& t, const string& p) {
     vector<int> res;
-    int n = t.length(), m = p.length();
+    int n = (int)t.length(), m = (int)p.length();
+    // Пустой образец и образец длиннее текста не ищем.
+    if (m == 0 || m > n) return res;
     for (int i = 0; i + m <= n; ++i) {
         int j = 0;
         while (j < m && t[i + j] == p[j]) ++j;
@@ -180,7 +198,9 @@ vector<int> naiveSearch(const string& t, const string& p) {
 
 vector<int> kmpSearch(const string& t, const string& p) {
     vector<int> res;
-    int n = t.length(), m = p.length();
+    int n = (int)t.length(), m = (int)p.length();
+    // Защита от пустого образца и образца длиннее текста.
+    if (m == 0 || m > n) return res;
     vector<int> pi(m, 0);
     for (int i = 1; i < m; ++i) {
         int k = pi[i - 1];
@@ -202,7 +222,9 @@ vector<int> kmpSearch(const string& t, const string& p) {
 
 vector<int> bmSearch(const string& t, const string& p) {
     vector<int> res;
-    int n = t.length(), m = p.length();
+    int n = (int)t.length(), m = (int)p.length();
+    // До построения таблиц проверяем граничные случаи.
+    if (m == 0 || m > n) return res;
 
     int bad[256];
     for (int i = 0; i < 256; ++i) bad[i] = -1;
@@ -240,6 +262,24 @@ vector<int> bmSearch(const string& t, const string& p) {
         }
     }
     return res;
+}
+
+// Небольшая проверка граничных случаев алгоритмов поиска.
+bool testSubstringBoundaries() {
+    string text = "abc";
+    string empty = "";
+    string longer = "abcdef";
+
+    vector<int> emptyNaive = naiveSearch(text, empty);
+    vector<int> emptyKmp = kmpSearch(text, empty);
+    vector<int> emptyBm = bmSearch(text, empty);
+
+    vector<int> longNaive = naiveSearch(text, longer);
+    vector<int> longKmp = kmpSearch(text, longer);
+    vector<int> longBm = bmSearch(text, longer);
+
+    return emptyNaive.empty() && emptyKmp.empty() && emptyBm.empty() &&
+           longNaive.empty() && longKmp.empty() && longBm.empty();
 }
 
 double measure(vector<int> (*f)(const string&, const string&),
@@ -295,19 +335,19 @@ void showText(const string& text) {
     cout << "\nОтредактированный текст:\n" << text << endl;
 }
 
-// Задание 3.1
-void reverseWords(const vector<string>& words) {
-    cout << "\n--- Задание 3.1: обратный порядок ---" << endl;
-    for (int i = (int)words.size() - 1; i >= 0; --i) cout << words[i] << " ";
-    cout << endl;
+// Задание 3.1. Функция формирует новый список в обратном порядке.
+vector<string> reverseWords(const vector<string>& words) {
+    vector<string> result;
+    for (int i = (int)words.size() - 1; i >= 0; --i)
+        result.push_back(words[i]);
+    return result;
 }
 
-// Задание 3.2
-void sortWords(const vector<string>& words) {
-    cout << "\n--- Задание 3.2: алфавитный порядок ---" << endl;
+// Задание 3.2. Функция возвращает копию списка, отсортированную по алфавиту.
+vector<string> sortWords(const vector<string>& words) {
     vector<string> sorted = words;
-    int n = sorted.size();
-    for (int i = 0; i < n - 1; ++i) {           
+    int n = (int)sorted.size();
+    for (int i = 0; i < n - 1; ++i) {
         for (int j = 0; j < n - 1 - i; ++j) {
             if (lessWord(sorted[j + 1], sorted[j])) {
                 string tmp = sorted[j];
@@ -316,19 +356,20 @@ void sortWords(const vector<string>& words) {
             }
         }
     }
-    printWords(sorted);
+    return sorted;
 }
 
-// Задание 3.3
-void wordsWithoutDigits(const vector<string>& words) {
-    cout << "\n--- Задание 3.3: слова без цифр ---" << endl;
+// Задание 3.3. Возвращает только слова, в которых нет цифр.
+vector<string> wordsWithoutDigits(const vector<string>& words) {
+    vector<string> result;
     for (int i = 0; i < (int)words.size(); ++i) {
         int hasDigit = 0;
-        for (int j = 0; j < (int)words[i].length(); ++j)
+        for (int j = 0; j < (int)words[i].length(); ++j) {
             if (isDigit(words[i][j])) hasDigit = 1;
-        if (!hasDigit) cout << words[i] << " ";
+        }
+        if (!hasDigit) result.push_back(words[i]);
     }
-    cout << endl;
+    return result;
 }
 
 // Задание 3.4
@@ -486,12 +527,18 @@ void printColumns(const vector<string>& words) {
 void substringSearch(const string& text) {
     cout << "\n--- Задание 5: поиск подстроки ---" << endl;
     string pattern;
-    cout << "Введите подстроку: ";
-    cin >> pattern;
+    cout << "Введите подстроку (пустая строка тоже допускается): ";
+    cin.ignore(numeric_limits<streamsize>::max(), '\n');
+    getline(cin, pattern);
 
     vector<int> r1 = naiveSearch(text, pattern);
     vector<int> r2 = kmpSearch(text, pattern);
     vector<int> r3 = bmSearch(text, pattern);
+
+    if (pattern.empty())
+        cout << "Пустой образец: поиск не выполняется, совпадений нет." << endl;
+    else if (pattern.length() > text.length())
+        cout << "Образец длиннее текста: совпадений нет." << endl;
 
     cout << "Позиции (нумерация с 0):" << endl;
     printPositions("Линейный поиск", r1);
@@ -554,6 +601,11 @@ void printMenu() {
 }
 
 int main() {
+        if (!testSubstringBoundaries()) {
+        cout << "Ошибка в проверке граничных случаев поиска." << endl;
+        return 1;
+    }
+
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
     // Задание 1
@@ -604,9 +656,18 @@ int main() {
         if (!cin) break;
         switch (choice) {
             case 1:  showText(text); break;
-            case 2:  reverseWords(words); break;
-            case 3:  sortWords(words); break;
-            case 4:  wordsWithoutDigits(words); break;
+            case 2:
+                cout << "\n--- Задание 3.1: обратный порядок ---" << endl;
+                printWords(reverseWords(words));
+                break;
+            case 3:
+                cout << "\n--- Задание 3.2: алфавитный порядок ---" << endl;
+                printWords(sortWords(words));
+                break;
+            case 4:
+                cout << "\n--- Задание 3.3: слова без цифр ---" << endl;
+                printWords(wordsWithoutDigits(words));
+                break;
             case 5:  wordsWithRepeatedLetters(words); break;
             case 6:  wordsFirstLetterRepeats(words); break;
             case 7:  groupWords(words); break;
